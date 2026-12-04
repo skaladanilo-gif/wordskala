@@ -199,7 +199,7 @@ function make3D(){
   rd.domElement.addEventListener('pointerleave',()=>{ptr.x=ptr.y=0;hover=null});
   rd.domElement.addEventListener('pointerdown',e=>{if(mode!=='game')return;const o=hit(e);if(!o)return;if(o.userData.center){press=1;onCenter()}else onKey(o.userData.L)});
   const clock=new T.Clock();let tt=0;
-  function loop(){requestAnimationFrame(loop);if(!running||!host)return;const dt=Math.min(clock.getDelta(),.05);tt+=dt;
+  function loop(){requestAnimationFrame(loop);if(!running||!host||!host.offsetParent)return;const dt=Math.min(clock.getDelta(),.05);tt+=dt;
     sm.x+=(ptr.x-sm.x)*.06;sm.y+=(ptr.y-sm.y)*.06;
     if(mode==='home'){dev.rotation.y+=dt*.22;cam.position.set(sm.x*1.6,15.8-sm.y*1.2,13.6);dev.position.y=Math.sin(tt*1.2)*.12}
     else{dev.rotation.y+=(0-dev.rotation.y)*.08;dev.position.y+=(0-dev.position.y)*.1;cam.position.set(sm.x*.9,19.4-sm.y*.6,8.6)}
