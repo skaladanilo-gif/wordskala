@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WordSkala · Skala Games</title>
+<meta name="description" content="O trava letras da Skala+. Crie uma sala, chame a turma e trave as letras antes do tempo acabar.">
+<meta name="theme-color" content="#0A0A0A">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,500;9..40,700;9..40,800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/base.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="/shared/core.js"></script>
+<style>
+/* VOICE: jogo de mesa da Skala+, direto e com humor seco
+   IDEA: o aparelho físico do trava letras, em 3D, em cima da mesa
+   PICTURE: puck preto com 20 teclas que afundam, anel de LEDs do tempo e botão central verde
+   COLOUR and TYPE: preto, grafite e verde-limão como acento; DM Sans 800 e Space Mono nos números
+   LAYOUT: tema, placar e palavras à esquerda; campo da palavra e aparelho à direita; no celular empilha */
+.stage3d{position:relative;aspect-ratio:1;width:100%}
+.stage3d canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;touch-action:manipulation}
+</style>
+</head>
+<body>
+<header class="top">
+  <a href="/" aria-label="Skala Games, voltar para os jogos"><img class="lg" alt="skala" src="/shared/skala-logo.svg"></a>
+  <span class="sep"></span>
+  <a class="brand" href="/">Skala Games <small>/ WordSkala</small></a>
+  <div class="hud" id="hud" hidden>
+    <div class="prog" title="Letras travadas"><span>Letras</span><b id="hLet">0/20</b><span class="bar"><i id="hBar"></i></span></div>
+    <button class="ico" id="bSound" aria-label="Desligar som"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path id="snd" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+    <button class="ico" id="bPause" aria-label="Pausar jogo"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+    <button class="ico" id="bMenu" aria-label="Abrir menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+</header>
+
+<style>
+.home{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(16px,4vw,56px);align-items:center;max-width:1240px;margin:0 auto;padding:clamp(16px,4vw,48px) max(5vw,16px)}
+.home h1{font-size:clamp(52px,7.4vw,96px);line-height:.95;letter-spacing:-.045em;font-weight:800;margin:0 0 20px}
+.home h1 span{color:var(--lime)}
+.home .lead{color:#c4c4c4;font-size:18px;max-width:42ch;margin:0 0 30px}
+.home .acts{display:flex;gap:12px;flex-wrap:wrap}
+.facts{display:flex;gap:28px;margin-top:36px;padding-top:22px;border-top:1px solid var(--ln);color:var(--mut);font-size:14px;flex-wrap:wrap}
+.facts b{display:block;color:var(--ink);font-size:24px;font-weight:800;letter-spacing:-.5px}
+.alt{margin:22px 0 0;color:var(--mut);font-size:14px}.alt button{color:var(--ink);font-weight:700;text-decoration:underline;text-underline-offset:3px;min-height:36px}
+#homeStage{max-width:640px;justify-self:center}
+@media(max-width:820px){.home{grid-template-columns:1fr}#homeStage{order:-1;max-width:420px;margin:-10px auto -30px}.home h1{font-size:56px}}
+</style>
+<main id="scrHome" class="home">
+  <div class="enter">
+    <h1>Word<span>Skala</span></h1>
+    <p class="lead">O trava letras da Skala+. Sai um tema, cada um digita uma palavra e trava a letra antes do tempo acabar. Cada palavra certa vale um ponto, e quem travar mais letras leva.</p>
+    <div class="acts"><button class="btn pri" id="goCreate">Criar sala</button><button class="btn" id="goJoin">Entrar com código</button></div>
+    <div class="facts"><div><b>2 a 5</b>jogadores</div><div><b>20</b>letras por partida</div><div><b id="nThemes">0</b>temas</div></div>
+    <p class="alt"><button id="goLocal">Jogar todo mundo neste aparelho</button> · <button data-rules>Ver regras</button></p>
+  </div>
+  <div class="stage3d" id="homeStage"></div>
+</main>
+
+<main id="scrRoom" class="room" hidden>
+  <div class="k"><span class="gname">WordSkala</span> · código da sala</div>
+  <div class="code"><b id="rCode">····</b><button class="btn" id="copyLink">Copiar convite</button><span class="live" id="live"><i></i>Conectando</span></div>
+  <p class="sub" id="rSub"></p>
+  <div class="ppl" id="rPpl"></div>
+  <div class="opt"><div class="lb">Tempo por vez</div><div class="ds" id="rTimeDs" data-host="Quanto cada um tem para digitar a palavra e travar a letra."></div><div class="seg" id="rTime"></div></div>
+  <div class="opt"><div class="lb">Conferir no dicionário</div><div class="ds">Ligado, só vale palavra que existe em português ou inglês. Desligado, a mesa decide.</div><div class="seg txt" id="rVal"></div></div>
+  <div class="row"><button class="btn ghost" id="leaveRoom">Sair da sala</button><button class="btn pri" id="rStart" data-label="Sortear tema">Sortear tema</button></div>
+</main>
+
+<main id="scrLobby" class="lobby" hidden>
+  <div class="enter"><h2>Todo mundo num aparelho</h2><p class="sub">De 2 a 5 pessoas em volta do mesmo celular ou computador, passando a vez como no jogo de mesa.</p></div>
+  <div class="seats" id="seats"></div>
+  <button class="addS" id="addSeat">+ Adicionar jogador</button>
+  <div class="opt"><div class="lb">Tempo por vez</div><div class="ds">Quanto cada um tem para digitar a palavra e travar a letra.</div><div class="seg" id="optTime"></div></div>
+  <div class="opt"><div class="lb">Conferir no dicionário</div><div class="ds">Ligado, só vale palavra que existe em português ou inglês. Desligado, a mesa decide.</div><div class="seg txt" id="optVal"></div></div>
+  <div class="row"><button class="btn ghost" id="backHome">Voltar</button><span class="hint" id="lobbyHint"></span><button class="btn pri" id="startMatch">Sortear tema</button></div>
+</main>
+
+<style>
+.game{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:clamp(20px,3vw,44px);max-width:1240px;margin:0 auto;padding:clamp(16px,2.6vw,36px) max(4vw,16px);align-items:start}
+.side{display:grid;gap:14px}
+.card{background:var(--s1);border:1px solid var(--ln);border-radius:var(--r-lg);padding:18px}
+.theme{perspective:700px;background:linear-gradient(150deg,#19200a,#121212 58%);border-color:#2c3610}
+.theme .lb{font-size:13px;color:var(--mut);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.theme .lb button{color:var(--lime);font-weight:700;font-size:13px;min-height:32px;padding:0 4px}
+.reel{overflow:hidden;margin-top:6px}
+.theme h3{font-size:clamp(26px,2.8vw,34px);line-height:1.06;letter-spacing:-.03em;margin:0;font-weight:800;text-wrap:balance;transform-origin:50% 100%}
+.theme h3.spin{color:#6b6b6b}
+.board{display:grid;gap:6px}
+.p{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--r-md);border:1px solid transparent;transition:background var(--t-ui),border-color var(--t-ui)}
+.p .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;gap:8px;align-items:center}
+.tag{font-size:11px;font-weight:700;color:#0A0A0A;background:var(--lime);border-radius:var(--r-pill);padding:1px 8px;flex:none}
+.tag.me{background:#EDEDED}
+.p .ls{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px;min-height:20px}
+.p .ls i{font:700 11px/20px "Space Mono",monospace;font-style:normal;width:20px;text-align:center;border-radius:6px;background:var(--s3);color:var(--pc)}
+.p .ls em{font-size:12px;color:#5a5a5a;font-style:normal;line-height:20px}
+.p .sc{font:700 26px "Space Mono",monospace;min-width:2ch;text-align:right}
+.p.on{background:#192009;border-color:var(--lime)}
+.p.bump .sc{animation:bump .5s var(--spring)}
+@keyframes bump{40%{transform:scale(1.5);color:var(--lime)}}
+.feed .lb{font-size:13px;color:var(--mut);margin-bottom:8px}
+.words{display:grid;gap:6px;max-height:220px;overflow:auto}
+.wd{display:flex;align-items:center;gap:10px;font-size:15px;animation:up var(--t-ui) var(--ease) both}
+.wd b{font:700 13px/26px "Space Mono",monospace;width:26px;text-align:center;border-radius:8px;background:var(--s3);color:var(--pc);flex:none}
+.wd span{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wd small{color:var(--mut);margin-left:auto;font-size:12px;white-space:nowrap}
+.wd.x span{text-decoration:line-through;color:#5a5a5a}
+.stage{display:grid;justify-items:center;gap:10px}
+.turn{font-size:clamp(17px,2vw,21px);font-weight:700;text-align:center;min-height:1.6em;text-wrap:balance}
+.turn b{color:var(--lime)}
+#gameWrap{position:relative;width:min(100%,600px,calc(100svh - 300px));min-width:280px}
+.acts2{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.kbd{font-size:13px;color:#5f5f5f;text-align:center}
+@media(max-width:860px){.game{grid-template-columns:1fr;gap:10px;padding-top:12px}.side{gap:8px}.card{padding:12px 14px;border-radius:var(--r-md)}.theme h3{font-size:24px}
+  .board{grid-auto-flow:column;grid-auto-columns:minmax(118px,1fr);overflow-x:auto}.side .card.pl{padding:6px}.p{padding:8px;gap:8px}.p .av{width:30px;height:30px;font-size:14px}.p .ls{display:none}.p .sc{font-size:18px}.p .tag{display:none}.p.on .nm{color:var(--lime)}
+  .feed{display:none}#gameWrap{width:min(100%,440px,calc(100svh - 380px))}.kbd.k2{display:none}}
+</style>
+<main id="scrGame" class="game" hidden>
+  <aside class="side">
+    <div class="card theme"><div class="lb"><span>Tema da partida</span><button id="reTheme">Sortear outro</button></div><div class="reel"><h3 id="theme">…</h3></div></div>
+    <div class="card pl"><div class="board" id="plist"></div></div>
+    <div class="card feed"><div class="lb">Palavras da partida</div><div class="words" id="words"><div class="kbd" style="text-align:left">Nenhuma palavra ainda.</div></div></div>
+  </aside>
+  <section class="stage">
+    <div class="turn" id="turn" aria-live="polite"></div>
+    <form class="wform" id="wForm" hidden autocomplete="off"><input id="wIn" maxlength="24" enterkeyhint="send" autocapitalize="off" spellcheck="false" placeholder="Toque numa letra ou digite"><button class="btn pri" id="wGo">Travar</button></form>
+    <div class="wmsg" id="wMsg"></div>
+    <div id="gameWrap"><div class="stage3d" id="gameStage"></div><div class="layer" id="layer"></div></div>
+    <div class="acts2"><button class="btn" id="bContest">Contestar última palavra</button></div>
+    <div class="kbd" id="watch" hidden>Você está assistindo esta partida.</div>
+    <div class="kbd k2">Digite a palavra e aperte Enter. A letra inicial é travada sozinha.</div>
+  </section>
+</main>
+
+<div class="ov" id="ov" hidden><div class="md" id="md" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" hidden></div>
+<canvas class="conf" id="conf"></canvas>
+
+<script>
+{
+const {$,esc,clone,store,sfx,vib,toast,modal,closeModal,ME,RM}=SG;
+const LETTERS='ABCDEFGHIJLMNOPRSTUV'.split('');
+const COLORS=SG.COLORS;
+const THEMES=['Tem na praia','Tem na cozinha','Tem no quarto','Tem no banheiro','Tem na sala de estar','Tem no supermercado','Tem na escola','Tem no escritório','Tem na farmácia','Tem no hospital','Tem na fazenda','Tem no zoológico','Tem no mar','Tem na floresta','Tem no shopping','Tem dentro de um carro','Tem numa festa','Tem num churrasco','Tem na geladeira','Tem no céu','Tem na cidade','Tem no aeroporto','Tem no jardim','Tem num restaurante','Tem no circo','Tem num hotel','Tem numa mochila','Tem numa bolsa','Tem na feira','Tem no parque','Tem num estádio','Tem num show','Tem no Natal','Tem no espaço','Tem na garagem','Tem no camping','Tem na padaria','Tem num navio','Tem na roça','Tem num casamento',
+ 'Animais','Frutas','Comidas','Bebidas','Doces','Legumes e verduras','Profissões','Partes do corpo','Esportes','Meios de transporte','Instrumentos musicais','Roupas e acessórios','Cores','Insetos','Bichos do mar','Plantas e flores','Brinquedos','Ferramentas','Sentimentos','Coisas da natureza',
+ 'Coisas que voam','Coisas redondas','Coisas que cortam','Coisas quentes','Coisas geladas','Coisas que fazem barulho','Coisas que têm rodas','Coisas que brilham','Coisas que cabem no bolso','Coisas que se liga na tomada','Coisas macias','Coisas pesadas','Coisas de madeira','Coisas de vidro','Coisas verdes','Coisas vermelhas','Coisas amarelas','Coisas que têm cheiro bom','Coisas que dá para vestir','Coisas que se come de colher','Ações do dia a dia','Jeitos de descrever uma pessoa'];
+$('nThemes').textContent=THEMES.length;
+SG.bindSound($('bSound'),$('snd'));
+SG.dict.load();
+
+/* ---------- aparelho 3D ---------- */
+function make3D(){
+  if(!window.THREE)return null;
+  let rd;try{rd=new THREE.WebGLRenderer({antialias:true,alpha:true});if(!rd.getContext())return null}catch(e){return null}
+  const T=THREE;rd.setPixelRatio(Math.min(devicePixelRatio||1,2));rd.outputEncoding=T.sRGBEncoding;rd.toneMapping=T.NoToneMapping;rd.shadowMap.enabled=true;rd.shadowMap.type=T.PCFSoftShadowMap;
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(30,1,.1,100);
+  scene.add(new T.HemisphereLight(0xffffff,0x050505,.5));
+  const sun=new T.DirectionalLight(0xffffff,.95);sun.position.set(5,13,7);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:40});sun.shadow.radius=8;sun.shadow.bias=-.0006;scene.add(sun);
+  const rim=new T.PointLight(0xC6F833,1.2,30);rim.position.set(-7,3.5,-5);scene.add(rim);
+  const glow=new T.PointLight(0xC6F833,0,7,2);scene.add(glow);
+  const ground=new T.Mesh(new T.PlaneGeometry(60,60),new T.ShadowMaterial({opacity:.55}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+  const dev=new T.Group();scene.add(dev);
+  const prof=[[0,0],[4.9,0],[5.12,.08],[5.24,.32],[5.2,.6],[5.04,.8],[4.82,.87],[4.66,.87],[4.58,.8],[3.1,.8],[3.02,.87],[0,.87]].map(p=>new T.Vector2(p[0],p[1]));
+  const body=new T.Mesh(new T.LatheGeometry(prof,128),new T.MeshStandardMaterial({color:0x0d0d0d,roughness:.42,metalness:.55}));body.castShadow=body.receiveShadow=true;dev.add(body);
+  const line=new T.Mesh(new T.TorusGeometry(5.22,.022,8,160),new T.MeshStandardMaterial({color:0xC6F833,emissive:0x3d4d0a,roughness:.3}));line.rotation.x=Math.PI/2;line.position.y=.42;dev.add(line);
+  // teclas
+  const R=3.84,kGeo=new T.CylinderGeometry(.54,.6,.44,48),keys={},pick=[];
+  const paintKey=(m,st)=>{const c=m.userData.cv.getContext('2d'),s=256;c.clearRect(0,0,s,s);
+    const g=c.createRadialGradient(128,90,10,128,128,150);
+    if(st==='pend'){g.addColorStop(0,'#e2ff7a');g.addColorStop(1,'#a9d21f')}else if(st==='locked'){g.addColorStop(0,'#151515');g.addColorStop(1,'#0c0c0c')}else{g.addColorStop(0,'#3a3a3a');g.addColorStop(1,'#1f1f1f')}
+    c.fillStyle=g;c.fillRect(0,0,s,s);c.save();c.translate(128,128);c.rotate(-Math.PI/2);
+    c.fillStyle=st==='pend'?'#0A0A0A':st==='locked'?'#353535':'#C6F833';c.font='800 132px "DM Sans", sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(m.userData.L,0,8);c.restore();m.userData.tx.needsUpdate=true};
+  LETTERS.forEach((L,i)=>{const cv=document.createElement('canvas');cv.width=cv.height=256;const tx=new T.CanvasTexture(cv);tx.encoding=T.sRGBEncoding;tx.anisotropy=4;
+    const side=new T.MeshStandardMaterial({color:0x1a1a1a,roughness:.35,metalness:.5}),top=new T.MeshStandardMaterial({map:tx,roughness:.42,metalness:.1});
+    const m=new T.Mesh(kGeo,[side,top,side]);const a=i/20*Math.PI*2;m.position.set(Math.sin(a)*R,1.02,-Math.cos(a)*R);m.castShadow=m.receiveShadow=true;
+    m.userData={L,i,cv,tx,side,st:'',y:1.02,hov:0};dev.add(m);keys[L]=m;pick.push(m);paintKey(m,'')});
+  // anel de LEDs
+  const N=48,ledG=new T.BoxGeometry(.13,.08,.32),mOff=new T.MeshStandardMaterial({color:0x1d1d1d,roughness:.6}),mOn=new T.MeshBasicMaterial({color:0xC6F833}),mWarn=new T.MeshBasicMaterial({color:0xE5484D});
+  const leds=[];for(let i=0;i<N;i++){const a=i/N*Math.PI*2,m=new T.Mesh(ledG,mOn);m.position.set(Math.sin(a)*2.42,.88,-Math.cos(a)*2.42);m.rotation.y=-a;dev.add(m);leds.push(m)}
+  // botão central
+  const collar=new T.Mesh(new T.CylinderGeometry(2.02,2.08,.14,72),new T.MeshStandardMaterial({color:0x0f0f0f,roughness:.5,metalness:.5}));collar.position.y=.93;collar.receiveShadow=true;dev.add(collar);
+  const ccv=document.createElement('canvas');ccv.width=ccv.height=512;const ctx2=new T.CanvasTexture(ccv);ctx2.encoding=T.sRGBEncoding;ctx2.anisotropy=4;
+  const cSide=new T.MeshStandardMaterial({color:0xC6F833,roughness:.3,metalness:.05,emissive:0x1f2b00});
+  const cbtn=new T.Mesh(new T.CylinderGeometry(1.6,1.68,.6,72),[cSide,new T.MeshStandardMaterial({map:ctx2,roughness:.3,emissive:0xffffff,emissiveMap:ctx2,emissiveIntensity:.35}),cSide]);cbtn.position.y=1.3;cbtn.castShadow=true;cbtn.userData={center:1};dev.add(cbtn);pick.push(cbtn);
+  let cState={num:'GO',label:'COMEÇAR',warn:false};
+  const paintCenter=()=>{const c=ccv.getContext('2d');const w=cState.warn;const g=c.createRadialGradient(256,170,20,256,256,330);g.addColorStop(0,w?'#ff8f92':'#e3ff80');g.addColorStop(1,w?'#c32a2f':'#a2cc1c');c.fillStyle=g;c.fillRect(0,0,512,512);
+    c.save();c.translate(256,256);c.rotate(-Math.PI/2);c.fillStyle='#0A0A0A';c.textAlign='center';c.textBaseline='middle';c.font='700 190px "Space Mono", monospace';c.fillText(cState.num,0,-28);c.font='800 40px "DM Sans", sans-serif';c.fillText(cState.label,0,112);c.restore();
+    cSide.color.set(w?0xE5484D:0xC6F833);cSide.emissive.set(w?0x4a0b0d:0x2a3a00);ctx2.needsUpdate=true};
+  paintCenter();
+  // laço
+  let mode='home',host=null,press=0,ptr={x:0,y:0},sm={x:0,y:0},frac=1,warn=false,hover=null,onKey=()=>{},onCenter=()=>{},running=true;
+  const rc=new T.Raycaster(),v2=new T.Vector2();
+  function size(){if(!host)return;const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;rd.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+  const ro=new ResizeObserver(size);
+  function hit(e){const r=rd.domElement.getBoundingClientRect();v2.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);rc.setFromCamera(v2,cam);const h=rc.intersectObjects(pick,false)[0];return h?h.object:null}
+  rd.domElement.addEventListener('pointermove',e=>{const r=rd.domElement.getBoundingClientRect();ptr.x=(e.clientX-r.left)/r.width*2-1;ptr.y=(e.clientY-r.top)/r.height*2-1;if(mode!=='game')return;const o=hit(e);hover=o&&!o.userData.center&&o.userData.st!=='locked'?o:o&&o.userData.center?o:null;rd.domElement.style.cursor=hover?'pointer':'default'});
+  rd.domElement.addEventListener('pointerleave',()=>{ptr.x=ptr.y=0;hover=null});
+  rd.domElement.addEventListener('pointerdown',e=>{if(mode!=='game')return;const o=hit(e);if(!o)return;if(o.userData.center){press=1;onCenter()}else onKey(o.userData.L)});
+  const clock=new T.Clock();let tt=0;
+  function loop(){requestAnimationFrame(loop);if(!running||!host)return;const dt=Math.min(clock.getDelta(),.05);tt+=dt;
+    sm.x+=(ptr.x-sm.x)*.06;sm.y+=(ptr.y-sm.y)*.06;
+    if(mode==='home'){dev.rotation.y+=dt*.22;cam.position.set(sm.x*1.6,15.8-sm.y*1.2,13.6);dev.position.y=Math.sin(tt*1.2)*.12}
+    else{dev.rotation.y+=(0-dev.rotation.y)*.08;dev.position.y+=(0-dev.position.y)*.1;cam.position.set(sm.x*.9,19.4-sm.y*.6,8.6)}
+    cam.lookAt(0,.4,mode==='home'?.2:.5);
+    for(const L in keys){const m=keys[L],u=m.userData;u.hov+=((hover===m?1:0)-u.hov)*.25;
+      let ty=1.02+(u.st==='pend'?.1:u.st==='locked'?-.3:0)+u.hov*.07;if(mode==='home')ty+=Math.max(0,Math.sin(tt*2.4-u.i*.55))*.16;
+      u.y+=(ty-u.y)*.22;m.position.y=u.y}
+    press*=.82;cbtn.position.y=1.3-press*.18;
+    const on=Math.ceil(frac*N);for(let i=0;i<N;i++)leds[i].material=i<on?(warn?mWarn:mOn):mOff;
+    const pend=Object.values(keys).find(k=>k.userData.st==='pend');
+    if(warn){glow.color.set(0xE5484D);glow.position.set(0,2.6,0);glow.intensity=1.2+Math.sin(tt*14)*.6}
+    else if(pend){glow.color.set(0xC6F833);glow.position.set(pend.position.x*.95,2,pend.position.z*.95);glow.intensity=1.6}
+    else glow.intensity*=.9;
+    rd.render(scene,cam)}
+  loop();
+  document.fonts&&document.fonts.ready.then(()=>{Object.values(keys).forEach(k=>paintKey(k,k.userData.st));paintCenter()});
+  return{
+    mount(el,m){host=el;mode=m;el.appendChild(rd.domElement);ro.disconnect();ro.observe(el);size();rd.domElement.style.cursor='default'},
+    setKey(L,st){const k=keys[L];if(k.userData.st===st)return;k.userData.st=st;paintKey(k,st)},
+    reset(){for(const L in keys)this.setKey(L,'')},
+    timer(f,num,label,w){frac=f;warn=w;if(num!==cState.num||label!==cState.label||w!==cState.warn){cState={num,label,warn:w};paintCenter()}},
+    pressCenter(){press=1},
+    pos(L){const v=keys[L].getWorldPosition(new T.Vector3());v.y+=.3;v.project(cam);const r=rd.domElement.getBoundingClientRect();return{x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height}},
+    on(k,c){onKey=k;onCenter=c},pause(p){running=!p}
+  };
+}
+function makeFlat(){
+  let host=null,onKey=()=>{},onCenter=()=>{};const el=document.createElement('div');el.className='flat';
+  el.innerHTML=LETTERS.map((L,i)=>`<button class="k" data-l="${L}" style="--a:${i*18-90}deg" aria-label="Letra ${L}">${L}</button>`).join('')+'<button class="c" aria-label="Botão central"><b>GO</b><span>COMEÇAR</span></button>';
+  el.addEventListener('click',e=>{const k=e.target.closest('.k');if(k){onKey(k.dataset.l);return}if(e.target.closest('.c'))onCenter()});
+  return{mount(h){host=h;h.appendChild(el)},setKey(L,st){const k=el.querySelector(`[data-l="${L}"]`);k.classList.toggle('pend',st==='pend');k.classList.toggle('locked',st==='locked')},reset(){LETTERS.forEach(L=>this.setKey(L,''))},
+    timer(f,n,l,w){const c=el.querySelector('.c');c.classList.toggle('warn',w);c.querySelector('b').textContent=n;c.querySelector('span').textContent=l},pressCenter(){},
+    pos(L){const r=el.querySelector(`[data-l="${L}"]`).getBoundingClientRect();return{x:r.left+r.width/2,y:r.top}},on(k,c){onKey=k;onCenter=c},pause(){}};
+}
+
+const D=make3D()||makeFlat();
+D.mount($('homeStage'),'home');
+
+/* ---------- regras ---------- */
+const pickTheme=cur=>{let t;do{t=THEMES[Math.floor(Math.random()*THEMES.length)]}while(t===cur);return t};
+function blank(players,time,validate){return{game:'wordskala',phase:'lobby',host:players[0]?players[0].id:null,players,time,validate,newPlayer:{score:0,letters:[]},theme:'',themeN:0,locked:[],pend:null,turn:0,starter:0,turnStarts:0,turnEnds:0,gap:null,msg:'',misses:0,failN:0,paused:null,last:null,words:[],contestN:0,end:null}}
+const R=Object.assign({},SG.roomReducers,{
+  deal(s){if(s.players.length<2)return null;s.theme=pickTheme(s.theme);s.themeN++;s.phase='ready';s.locked=[];s.pend=null;s.players.forEach(p=>{p.score=0;p.letters=[]});s.turn=s.starter%s.players.length;s.misses=0;s.end=null;s.paused=null;s.last=null;s.words=[];s.gap=null;return s},
+  begin(s,t){if(s.phase!=='ready')return null;s.phase='run';s.gap='count';s.turnStarts=t+3300;s.turnEnds=s.turnStarts+s.time*1000;return s},
+  choose(s,t,L){if(s.phase!=='run'||s.paused||t<s.turnStarts||s.locked.includes(L)||s.pend===L)return null;s.pend=L;return s},
+  unchoose(s){if(!s.pend)return null;s.pend=null;return s},
+  lock(s,t,L,word){if(s.phase!=='run'||s.paused||t<s.turnStarts||s.locked.includes(L))return null;const p=s.players[s.turn];
+    s.locked.push(L);p.letters.push(L);p.score++;s.words.push({w:word,by:s.turn,L});s.last={L,by:s.turn,w:word,n:(s.last?s.last.n:0)+1,c:false};s.pend=null;s.misses=0;
+    if(s.locked.length>=LETTERS.length){s.phase='over';s.end='letras';return s}
+    s.turn=(s.turn+1)%s.players.length;s.gap=null;s.turnStarts=t;s.turnEnds=t+s.time*1000;return s},
+  contest(s,n){if(s.phase!=='run'||!s.last||s.last.c||s.last.n!==n)return null;const l=s.last,p=s.players[l.by];
+    s.locked=s.locked.filter(x=>x!==l.L);p.letters=p.letters.filter(x=>x!==l.L);p.score=Math.max(0,p.score-1);l.c=true;s.contestN++;
+    const w=s.words[s.words.length-1];if(w&&w.L===l.L)w.x=true;s.msg=`"${l.w}" não valeu. A letra ${l.L} voltou para a roda.`;return s},
+  fail(s,t,why,turnEnds){if(s.phase!=='run'||s.paused||t<s.turnStarts)return null;if(turnEnds&&s.turnEnds!==turnEnds)return null;
+    const p=s.players[s.turn];s.pend=null;s.misses++;s.failN++;s.msg=`${why}. ${p.name} passa sem ponto.`;
+    if(s.misses>=s.players.length){s.phase='over';s.end='travou';return s}
+    s.turn=(s.turn+1)%s.players.length;s.gap='fail';s.turnStarts=t+1600;s.turnEnds=s.turnStarts+s.time*1000;return s},
+  pause(s,t){if(s.phase!=='run'||s.paused||t<s.turnStarts)return null;s.paused={left:Math.max(0,s.turnEnds-t)};return s},
+  resume(s,t){if(!s.paused)return null;s.turnStarts=t;s.turnEnds=t+s.paused.left;s.paused=null;s.gap=null;return s},
+  again(s){s.starter=(s.starter+1)%s.players.length;return R.deal(s)},
+  toLobby(s){s.phase='lobby';s.locked=[];s.pend=null;s.paused=null;s.last=null;s.words=[];s.end=null;s.gap=null;s.players.forEach(p=>{p.score=0;p.letters=[]});return s}
+});
+const ro=SG.createRoom({game:'wordskala',R,onState,onLive:SG.liveDot});
+const S=()=>ro.S,now=()=>ro.now(),isMine=()=>ro.isMine(),inGame=()=>ro.inGame();
+
+/* ---------- telas ---------- */
+let scr='home';
+function show(id){scr=id;['scrHome','scrLobby','scrRoom','scrGame'].forEach(s=>$(s).hidden=s!=='scr'+id[0].toUpperCase()+id.slice(1));$('hud').hidden=id!=='game';
+  if(id==='home')D.mount($('homeStage'),'home');if(id==='game')D.mount($('gameStage'),'game');window.scrollTo(0,0)}
+function route(){const s=S();if(!s){show('home');return}if(s.phase==='lobby'){if(ro.MODE==='online'){show('room');renderRoom()}else show('lobby')}else if(scr!=='game')show('game')}
+const VALS=[[true,'Ligado'],[false,'Desligado']];
+function renderRoom(){SG.renderRoom(ro,{times:[10,15,20,30],opts:[{id:'rVal',key:'validate',values:VALS}]})}
+const nm={gameName:'WordSkala',onCreate:nm=>ro.create(blank([{id:ME,name:nm,color:COLORS[0],score:0,letters:[]}],store.get('time',15),store.get('val',true))),onJoin:(cd,n)=>ro.join(cd,n)};
+$('goCreate').onclick=()=>SG.nameModal('create','',nm);$('goJoin').onclick=()=>SG.nameModal('join','',nm);
+$('copyLink').onclick=()=>SG.copyInvite(ro.CODE,'WordSkala');
+$('leaveRoom').onclick=async()=>{if(ro.MODE==='online'&&S())await ro.act('leave',ME);ro.reset();show('home')};
+$('rStart').onclick=()=>ro.act('deal');
+
+/* ---------- lobby local ---------- */
+let names=store.get('names',['','']);
+function renderLobby(){
+  $('seats').innerHTML=names.map((n,i)=>`<div class="seat" style="--pc:${COLORS[i]};animation-delay:${i*50}ms"><span class="av">${i+1}</span><input maxlength="16" placeholder="Nome do jogador ${i+1}" value="${esc(n)}" data-i="${i}" aria-label="Nome do jogador ${i+1}">${names.length>2?`<button class="rm" data-rm="${i}" aria-label="Remover jogador ${i+1}">✕</button>`:''}</div>`).join('');
+  $('seats').querySelectorAll('input').forEach(inp=>{inp.oninput=()=>{names[+inp.dataset.i]=inp.value;store.set('names',names)};inp.onkeydown=e=>{if(e.key==='Enter')$('startMatch').click()}});
+  $('seats').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{names.splice(+b.dataset.rm,1);store.set('names',names);renderLobby()});
+  $('addSeat').hidden=names.length>=5;$('lobbyHint').textContent=names.length>=5?'Mesa cheia':`${names.length} de 5 lugares`;
+  const tm=store.get('time',15);$('optTime').innerHTML=[10,15,20,30].map(v=>`<button aria-pressed="${tm===v}" data-v="${v}">${v}s</button>`).join('');
+  $('optTime').querySelectorAll('button').forEach(b=>b.onclick=()=>{store.set('time',+b.dataset.v);renderLobby()});
+  const vl=store.get('val',true);$('optVal').innerHTML=VALS.map(([v,l])=>`<button aria-pressed="${vl===v}" data-v="${v}">${l}</button>`).join('');
+  $('optVal').querySelectorAll('button').forEach(b=>b.onclick=()=>{store.set('val',b.dataset.v==='true');renderLobby()});
+}
+$('goLocal').onclick=()=>{ro.reset();renderLobby();show('lobby')};
+$('addSeat').onclick=()=>{if(names.length<5){names.push('');store.set('names',names);renderLobby();$('seats').querySelectorAll('input')[names.length-1].focus()}};
+$('backHome').onclick=()=>show('home');
+$('startMatch').onclick=()=>{ro.local(blank(names.map((n,i)=>({id:'p'+i,name:n.trim()||'Jogador '+(i+1),color:COLORS[i],score:0,letters:[]})),store.get('time',15),store.get('val',true)));ro.act('deal')};
+
+/* ---------- efeitos ---------- */
+let prev=null;
+function onState(){
+  const p=prev,s=S();prev=s?clone(s):null;
+  if(!s){route();return}
+  if(s.phase==='lobby'){closeModal(true);route();return}
+  route();
+  if(!p||p.themeN!==s.themeN||p.phase==='lobby')reel(s.theme);
+  if(p&&s.last&&(!p.last||p.last.n!==s.last.n)){sfx.lock();vib(25);const by=s.last.by;SG.banner($('layer'),`${s.players[by].name}: ${s.last.w}`,true);SG.flyPoint(D.pos(s.last.L),$('pl'+by)&&$('pl'+by).querySelector('.sc'),'+1',()=>{sfx.point();SG.bump($('pl'+by))})}
+  if(p&&s.contestN!==p.contestN){sfx.buzz();SG.banner($('layer'),s.msg)}
+  if(p&&s.failN!==p.failN){sfx.buzz();vib([80,60,160]);SG.banner($('layer'),s.msg)}
+  if(p&&p.pend!==s.pend&&s.pend&&!isMine())sfx.key();
+  if(s.phase==='over'&&(!p||p.phase!=='over'))setTimeout(finish,s.end==='letras'?1300:700);
+  if(p&&p.phase==='over'&&s.phase!=='over')closeModal(true);
+  if(s.paused&&(!p||!p.paused))pauseModal();
+  if(!s.paused&&p&&p.paused)closeModal(true);
+  if(p&&(p.turn!==s.turn||p.phase!==s.phase)){$('wIn').value='';$('wMsg').textContent='';$('wMsg').className='wmsg'}
+  render();
+}
+let reelOn=false,reelTok=0;
+function stopReel(){if(!reelOn)return;reelOn=false;reelTok++;const h=$('theme');h.classList.remove('spin');h.textContent=S()?S().theme:''}
+function reel(fin){
+  const h=$('theme');if(RM){h.textContent=fin;return}reelOn=true;const tok=++reelTok;h.classList.add('spin');let n=0;const steps=14;
+  const step=()=>{if(tok!==reelTok)return;const last=n>=steps;h.textContent=last?fin:THEMES[Math.floor(Math.random()*THEMES.length)];
+    h.animate([{transform:'translateY(-70%) rotateX(70deg)',opacity:0},{transform:'none',opacity:1}],{duration:last?520:110,easing:last?'cubic-bezier(.34,1.56,.64,1)':'linear'});
+    if(last){h.classList.remove('spin');reelOn=false;sfx.lock();h.textContent=S()?S().theme:fin}else{sfx.draw();n++;setTimeout(step,45+n*n*1.1)}};step();
+}
+
+/* ---------- desenho ---------- */
+function render(){
+  const s=S();if(!s||s.phase==='lobby')return;const t=now(),cur=s.players[s.turn]||s.players[0],mine=isMine(),started=s.phase==='run'&&t>=s.turnStarts&&!s.paused;
+  const lead=Math.max(...s.players.map(p=>p.score)),leaders=s.players.filter(p=>p.score===lead).length;
+  $('plist').innerHTML=s.players.map((p,i)=>{const on=(s.phase==='run'||s.phase==='ready')&&s.turn===i;
+    return `<div class="p ${on?'on':''}" id="pl${i}" style="--pc:${p.color}"><span class="av">${SG.initial(p.name)}</span><div><div class="nm"><span style="overflow:hidden;text-overflow:ellipsis">${esc(p.name)}</span>${ro.MODE==='online'&&p.id===ME?'<span class="tag me">você</span>':''}${lead>0&&p.score===lead&&leaders===1?'<span class="tag">Na frente</span>':''}</div><div class="ls">${p.letters.length?p.letters.map(l=>`<i>${l}</i>`).join(''):`<em>${on?(s.phase==='ready'?'Começa':'Na vez'):'Nenhuma letra ainda'}</em>`}</div></div><span class="sc">${p.score}</span></div>`}).join('');
+  $('words').innerHTML=s.words.length?s.words.slice().reverse().map(w=>{const p=s.players[w.by];return `<div class="wd ${w.x?'x':''}" style="--pc:${p.color}"><b>${w.L}</b><span>${esc(w.w)}</span><small>${esc(p.name)}</small></div>`}).join(''):'<div class="kbd" style="text-align:left">Nenhuma palavra ainda.</div>';
+  let tx='';
+  if(s.phase==='ready')tx=mine?(ro.MODE==='online'?'<b>Você</b> começa. Leia o tema e toque no centro.':`<b>${esc(cur.name)}</b> começa. Leiam o tema e toquem no centro.`):`<b>${esc(cur.name)}</b> começa. Esperando tocar no centro.`;
+  else if(s.phase==='run'&&s.paused)tx='Jogo pausado.';
+  else if(s.phase==='run'&&t<s.turnStarts)tx=s.gap==='count'?'Preparem-se…':`Agora é a vez de <b>${esc(cur.name)}</b>.`;
+  else if(s.phase==='run')tx=mine?(ro.MODE==='online'?'<b>Sua vez.</b> Digite uma palavra do tema.':`Vez de <b>${esc(cur.name)}</b>. Digite uma palavra do tema.`):`Vez de <b>${esc(cur.name)}</b>${s.pend?`, que está na letra <b>${s.pend}</b>`:''}.`;
+  else if(s.phase==='over')tx='Fim de jogo.';
+  $('turn').innerHTML=tx;
+  if(!reelOn)$('theme').textContent=s.theme;
+  $('reTheme').hidden=!(s.phase==='ready'&&(ro.MODE==='local'||mine||s.host===ME));
+  const showForm=started&&mine;$('wForm').hidden=!showForm;
+  if(showForm&&document.activeElement!==$('wIn')&&!SG.modalOpen()&&matchMedia('(pointer:fine)').matches)$('wIn').focus();
+  $('wIn').placeholder=s.pend?`Uma palavra com ${s.pend}`:'Toque numa letra ou digite';
+  $('bContest').disabled=!(s.phase==='run'&&s.last&&!s.last.c&&inGame());
+  $('bContest').textContent=s.last&&!s.last.c?`Contestar "${s.last.w}"`:'Contestar última palavra';
+  $('hLet').textContent=`${s.locked.length}/20`;$('hBar').style.width=s.locked.length/20*100+'%';
+  LETTERS.forEach(L=>D.setKey(L,s.locked.includes(L)?'locked':s.pend===L?'pend':''));
+  $('watch').hidden=inGame();
+}
+$('reTheme').onclick=()=>{const s=S();if(s&&s.phase==='ready'){stopReel();ro.act('deal')}};
+
+/* ---------- cronômetro pelo relógio do servidor ---------- */
+let lastSec=null,lastCnt=null,sentFor=0,lastSt='';
+function frame(){requestAnimationFrame(frame);const s=S();if(!s||scr!=='game')return;const t=now();
+  let num='GO',lab='COMEÇAR',f=1,warn=false;
+  if(s.phase==='run'){
+    const waiting=t<s.turnStarts,left=s.paused?s.paused.left:waiting?s.time*1000:Math.max(0,s.turnEnds-t),sec=Math.ceil(left/1000);
+    f=Math.max(0,left/(s.time*1000));num=String(sec).padStart(2,'0');
+    lab=s.paused?'PAUSADO':waiting?(s.gap==='count'?'PREPARA':'PRÓXIMO'):isMine()?($('wIn').value.trim().length>1?'TRAVAR':'DIGITE'):'AGUARDE';
+    warn=!s.paused&&!waiting&&sec<=3;
+    if(!s.paused&&!waiting&&sec!==lastSec&&left>0){lastSec=sec;if(sec<=3){sfx.warn();if(isMine())vib(30)}else sfx.tick()}
+    const L=$('layer');
+    if(!s.paused&&waiting&&s.gap==='count'){const r=s.turnStarts-t,c=r>2300?3:r>1300?2:r>300?1:0;if(c!==lastCnt){lastCnt=c;L.querySelectorAll('.count').forEach(x=>x.remove());const d=document.createElement('div');d.className='count';d.textContent=c||'Já!';L.appendChild(d);sfx.count(c)}}
+    else if(lastCnt!==null&&!waiting){lastCnt=null;L.querySelectorAll('.count').forEach(x=>x.remove())}
+    if(!s.paused&&!waiting&&t>=s.turnEnds&&sentFor!==s.turnEnds&&(isMine()||t>=s.turnEnds+1800||ro.MODE==='local')){sentFor=s.turnEnds;ro.act('fail',now(),'Tempo esgotado',s.turnEnds).then(ok=>{if(!ok)sentFor=0})}
+    const st=s.phase+'|'+(waiting?0:1)+'|'+s.turnStarts+'|'+!!s.paused;if(st!==lastSt){lastSt=st;render()}
+  }else if(s.phase==='over'){num='--';lab='FIM'}
+  else if(s.phase==='ready'){lab=isMine()?'COMEÇAR':'AGUARDE'}
+  D.timer(f,num,lab,warn);
+}
+requestAnimationFrame(frame);
+
+/* ---------- jogada: tocar letra e digitar ---------- */
+function canPlay(){const s=S();return s&&s.phase==='run'&&!s.paused&&now()>=s.turnStarts&&isMine()}
+function choose(L){const s=S();if(!canPlay())return;if(s.locked.includes(L)){sfx.error();msg(`A letra ${L} já foi travada.`,true);return}
+  sfx.key();vib(10);const inp=$('wIn'),v=inp.value.trim();
+  if(!v||SG.norm(v[0]).toUpperCase()!==L){inp.value=L.toLowerCase()}
+  inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch(e){}
+  ro.act('choose',now(),L);msg('')}
+function msg(m,bad){$('wMsg').textContent=m;$('wMsg').className='wmsg'+(bad?' bad':'')}
+$('wIn').addEventListener('input',()=>{const s=S();if(!canPlay())return;const n=SG.norm($('wIn').value);if(!n){if(s.pend)ro.act('unchoose');return}
+  const L=n[0].toUpperCase();if(LETTERS.includes(L)&&!s.locked.includes(L)&&s.pend!==L)ro.act('choose',now(),L);msg('')});
+$('wForm').onsubmit=e=>{e.preventDefault();submitWord()};
+function submitWord(){
+  const s=S();if(!canPlay())return;const raw=$('wIn').value.trim(),n=SG.norm(raw);
+  const bad=m=>{sfx.error();SG.shake($('wForm'));msg(m,true)};
+  if(n.length<2)return bad('Digite a palavra inteira.');
+  const L=n[0].toUpperCase();
+  if(!LETTERS.includes(L))return bad(`A roda não tem a letra ${L}. Tente outra palavra.`);
+  if(s.locked.includes(L))return bad(`A letra ${L} já foi travada. Use outra.`);
+  if(s.words.some(w=>!w.x&&SG.norm(w.w)===n))return bad('Essa palavra já foi usada.');
+  if(s.validate){if(!SG.dict.ready()){msg('Carregando o dicionário…');SG.dict.load().then(()=>submitWord());return}
+    if(!SG.dict.has(n))return bad(`Não achei "${raw}" no dicionário.`)}
+  D.pressCenter();ro.act('lock',now(),L,raw.toLowerCase());$('wIn').value='';msg('');
+}
+function center(){
+  const s=S();if(!s)return;D.pressCenter();const t=now();
+  if(s.phase==='ready'){if(!isMine()){toast(`Quem começa é ${s.players[s.turn].name}`);return}stopReel();sfx.lock();ro.act('begin',t);return}
+  if(s.phase!=='run')return;if(s.paused){ro.act('resume',t);return}
+  if(t<s.turnStarts)return;
+  if(!isMine()){toast(`Agora é a vez de ${s.players[s.turn].name}`);return}
+  if(!$('wIn').value.trim()){sfx.error();msg('Digite a palavra antes de travar.',true);$('wIn').focus();return}
+  submitWord();
+}
+D.on(choose,center);
+$('bContest').onclick=()=>{const s=S();if(s&&s.last)ro.act('contest',s.last.n)};
+
+/* ---------- fim ---------- */
+function finish(){
+  const s=S();if(!s||s.phase!=='over')return;
+  const rk=s.players.map((p,i)=>({...p,i})).sort((a,b)=>b.score-a.score),top=rk[0].score,win=rk.filter(p=>p.score===top);rk.forEach(p=>p.win=top>0&&p.score===top);
+  const names2=win.map(p=>`<em>${esc(p.name)}</em>`),pts=top===1?'1 ponto':`${top} pontos`;
+  const title=top===0?'Ninguém pontuou dessa vez':win.length>1?`Empate entre ${names2.slice(0,-1).join(', ')} e ${names2.slice(-1)}`:`${names2[0]} venceu`;
+  const sub=(s.end==='letras'?'As 20 letras foram travadas. ':'Ninguém achou palavra para as letras que sobraram. ')+(top>0?(win.length>1?`Cada um fez ${pts}.`:`Fez ${pts} com o tema ${esc(s.theme)}.`):'');
+  modal(`<h2>${title}</h2><p>${sub}</p>${SG.podium(rk,top,p=>s.words.filter(w=>w.by===p.i&&!w.x).map(w=>w.w).join(', ')||'sem palavras')}
+   <div class="acts">${inGame()?`<button class="btn pri" data-act="again">Jogar de novo</button><button class="btn" data-act="tolobby">${ro.MODE==='online'?'Voltar para a sala':'Trocar jogadores'}</button>`:'<button class="btn" data-act="close">Fechar</button>'}</div>`);
+  if(top>0){sfx.win();SG.confetti()}
+}
+
+/* ---------- pausa, menu, modais ---------- */
+function pauseModal(){const s=S();if(!s||!s.paused)return;modal(`<h2>Jogo pausado</h2><p>O tempo de ${esc(s.players[s.turn].name)} parou em ${Math.ceil(s.paused.left/1000)}s.${ro.MODE==='online'?' A pausa vale para a sala toda.':''}</p><div class="acts"><button class="btn pri" data-act="resume">Voltar ao jogo</button><button class="btn" data-act="quit">Sair da partida</button></div>`)}
+$('bPause').onclick=()=>{const s=S();if(s&&s.phase==='run'&&!s.paused)ro.act('pause',now())};
+$('bMenu').onclick=()=>{const s=S();modal(`<h2>Menu</h2><p>${s?`Tema: ${esc(s.theme)}. ${s.locked.length} de 20 letras travadas.`:''}${ro.MODE==='online'?` Sala ${ro.CODE}.`:''}</p><div class="acts"><button class="btn pri" data-act="close">Voltar ao jogo</button><button class="btn" data-rules>Ver regras</button><button class="btn" data-act="quit">Sair da partida</button></div>`)};
+document.addEventListener('visibilitychange',()=>{D.pause(document.hidden);const s=S();if(document.hidden&&ro.MODE==='local'&&s&&s.phase==='run'&&!s.paused)ro.act('pause',now())});
+$('md').addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
+  if(k==='again'){closeModal();ro.act('again')}
+  else if(k==='tolobby'){closeModal();if(ro.MODE==='online')ro.act('toLobby');else{ro.reset();renderLobby();show('lobby')}}
+  else if(k==='quit'){closeModal();if(ro.MODE==='online'){ro.reset();show('home')}else{ro.reset();renderLobby();show('lobby')}}
+  else if(k==='resume'){closeModal();ro.act('resume',now())}
+  else if(k==='close'){closeModal();const s=S();if(s&&s.paused)pauseModal()}});
+document.addEventListener('click',e=>{if(e.target.closest('[data-rules]'))rules()});
+function rules(){modal(`<h2>Como jogar</h2><ol>
+<li><b>Criem uma sala</b> e mandem o código para a turma. Cada um entra pelo próprio celular, de 2 a 5 jogadores. Se preferirem, dá para jogar todo mundo num aparelho só.</li>
+<li><b>Sai um tema</b>, como "Tem na praia". Quem começa toca no centro e a contagem começa.</li>
+<li><b>Na sua vez,</b> toque numa letra da roda e digite uma palavra do tema que comece com ela, ou só digite a palavra. Aperte Travar ou o centro. A letra inicial fica travada e você ganha 1 ponto.</li>
+<li><b>Letra travada não volta.</b> Os próximos usam as letras que sobraram.</li>
+<li><b>Com o dicionário ligado,</b> só vale palavra que existe em português ou inglês. Se a palavra não for do tema, qualquer um toca em Contestar: o ponto sai e a letra volta para a roda.</li>
+<li><b>Se o tempo acabar,</b> você passa a vez sem ponto.</li>
+<li><b>A partida acaba</b> quando as 20 letras forem travadas, ou quando a mesa inteira passar uma volta sem conseguir palavra. Ganha quem fizer mais pontos.</li></ol>
+<div class="acts" style="justify-content:flex-start"><button class="btn pri" data-act="close">Entendi</button></div>`,'rules')}
+$('ov').addEventListener('click',e=>{if(e.target!==$('ov'))return;if($('md').querySelector('[data-act=close]')&&!$('md').querySelector('[data-act=again]'))$('md').querySelector('[data-act=close]').click()});
+document.addEventListener('keydown',e=>{
+  const s=S();if(!s||scr!=='game'||SG.modalOpen())return;
+  if(e.target===$('wIn'))return;if(e.target.tagName==='INPUT')return;
+  if(e.key===' '||e.key==='Enter'){center();e.preventDefault()}
+  else if(e.key==='Escape')$('bPause').click();
+  else if(/^[a-zA-Z]$/.test(e.key)&&canPlay()){$('wIn').focus()}
+});
+const q=new URLSearchParams(location.search).get('sala');
+if(q&&/^[A-Za-z]{4}$/.test(q))setTimeout(()=>SG.nameModal('join',q.toUpperCase(),nm),300);
+}
+</script>
+</body>
+</html>
